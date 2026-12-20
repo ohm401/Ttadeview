@@ -1,0 +1,68 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          # Pas de cache npm : il exige un package-lock.json.
+          # Après un premier `npm install` en local et le commit du lockfile,
+          # vous pouvez ajouter `cache: npm` et passer à `npm ci`.
+
+      - name: Installer les dépendances
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Publier le build (artefact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: tradeview-l3-dist
+          path: dist
+          if-no-files-found: error
+
+      - name: Préparer GitHub Pages
+        if: github.ref == 'refs/heads/main' && vars.DEPLOY_PAGES == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    # Actif uniquement si la variable de dépôt DEPLOY_PAGES vaut "true"
+    # et que Settings > Pages > Source = "GitHub Actions".
+    needs: build
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_PAGES == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
