@@ -22,34 +22,63 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          # Pas de cache npm : il exige un package-lock.json.
-          # Après un premier `npm install` en local et le commit du lockfile,
-          # vous pouvez ajouter `cache: npm` et passer à `npm ci`.
+
+      # Trouve le projet où qu'il soit : à la racine, dans un sous-dossier, ou dans un zip du dépôt.
+      - name: Localiser le projet
+        run: |
+          echo "Contenu du dépôt :"
+          ls -la
+          if [ -f package.json ]; then
+            DIR="."
+          else
+            FOUND=$(find . -maxdepth 3 -name package.json -not -path "*/node_modules/*" | head -n 1)
+            if [ -z "$FOUND" ]; then
+              ZIP=$(find . -maxdepth 2 -iname "*.zip" | sort -V | tail -n 1)
+              if [ -z "$ZIP" ]; then
+                echo "::error::Ni package.json ni fichier .zip trouvés dans le dépôt."
+                exit 1
+              fi
+              echo "Zip utilisé : $ZIP"
+              unzip -o -q "$ZIP" -d _projet
+              FOUND=$(find _projet -maxdepth 3 -name package.json -not -path "*/node_modules/*" | head -n 1)
+            fi
+            if [ -z "$FOUND" ]; then
+              echo "::error::package.json introuvable (même dans le zip)."
+              exit 1
+            fi
+            DIR=$(dirname "$FOUND")
+          fi
+          echo "Projet trouvé dans : $DIR"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
 
       - name: Installer les dépendances
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm install --no-audit --no-fund
 
       - name: Typecheck
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm run typecheck
 
       - name: Tests
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm test
 
       - name: Build
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm run build
 
       - name: Publier le build (artefact)
         uses: actions/upload-artifact@v4
         with:
           name: tradeview-l3-dist
-          path: dist
+          path: ${{ env.PROJECT_DIR }}/dist
           if-no-files-found: error
 
       - name: Préparer GitHub Pages
         if: github.ref == 'refs/heads/main' && vars.DEPLOY_PAGES == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: ${{ env.PROJECT_DIR }}/dist
 
   deploy:
     # Actif uniquement si la variable de dépôt DEPLOY_PAGES vaut "true"
