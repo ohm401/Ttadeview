@@ -23,6 +23,15 @@ jobs:
         with:
           node-version: 22
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
       # Trouve le projet où qu'il soit : à la racine, dans un sous-dossier, ou dans un zip du dépôt.
       - name: Localiser le projet
         run: |
@@ -63,11 +72,61 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm test
 
-      - name: Build
+      - name: Build du site
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm run build
 
-      - name: Publier le build (artefact)
+      # ---------------------------------------------------------------- APK Android
+      - name: Copier le site dans l'appli Android
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          if [ ! -d android ]; then
+            echo "Dossier android/ absent du projet : recherche dans un zip du dépôt..."
+            ROOT="$GITHUB_WORKSPACE"
+            ZIP=$(find "$ROOT" -maxdepth 2 -iname "*.zip" -not -path "*/node_modules/*" | sort -V | tail -n 1)
+            if [ -n "$ZIP" ]; then
+              echo "Zip utilisé : $ZIP"
+              rm -rf "$ROOT/_zip_android"
+              unzip -o -q "$ZIP" -d "$ROOT/_zip_android"
+              A=$(find "$ROOT/_zip_android" -maxdepth 3 -type d -name android | head -n 1)
+              if [ -n "$A" ]; then
+                cp -r "$A" android
+              fi
+            fi
+          fi
+          if [ ! -d android ]; then
+            echo "::error::Dossier android/ introuvable. Ajoute le dossier android/ du zip à côté de package.json."
+            exit 1
+          fi
+          rm -rf android/app/src/main/assets
+          mkdir -p android/app/src/main/assets
+          cp -r dist/. android/app/src/main/assets/
+          ls -la android/app/src/main/assets
+
+      - name: Accepter les licences Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Compiler l'APK (3 essais si le serveur Maven répond « Too Many Requests »)
+        working-directory: ${{ env.PROJECT_DIR }}/android
+        run: |
+          for i in 1 2 3; do
+            echo "=== Essai $i ==="
+            if gradle assembleDebug --no-daemon; then
+              exit 0
+            fi
+            echo "Échec, nouvel essai dans 60 secondes..."
+            sleep 60
+          done
+          exit 1
+
+      - name: Publier l'APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tradeview-l3-apk
+          path: ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Publier le site (artefact)
         uses: actions/upload-artifact@v4
         with:
           name: tradeview-l3-dist
