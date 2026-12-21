@@ -137,7 +137,7 @@ class MainActivity : AppCompatActivity() {
     private fun button(label: String, onClick: () -> Unit): Button =
         Button(this).apply {
             text = label
-            allCaps = false
+            setAllCaps(false)
             textSize = 13f
             setOnClickListener { onClick() }
             layoutParams = LinearLayout.LayoutParams(
