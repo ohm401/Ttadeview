@@ -65,7 +65,7 @@ class OrderBookEngine(
             if (abs(diff) < 1e-12) return
             if (diff > 0) {
                 val first = orders[ids.first()]
-                first?.qty += diff
+                if (first != null) first.qty += diff
             } else {
                 var remaining = -diff
                 val sorted = ids.sortedBy { orders[it]?.qty ?: 0.0 }
